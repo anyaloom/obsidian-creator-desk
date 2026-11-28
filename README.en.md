@@ -30,6 +30,25 @@ flowchart LR
 
 ---
 
+## Screenshots
+
+### 1. Non-Destructive Annotations & Local AI Dock
+Annotate any selection in-place (`注 1` badges render in the editor without touching your Markdown source), pick a detected local AI CLI from the bottom dock, and send in one click:
+
+![Non-destructive annotations and local AI dock](docs/screenshots/01-annotate-and-send.jpg)
+
+### 2. Read-Only Execution with Live Progress
+The local coding agent runs inside a read-only sandbox while showing elapsed time and live log output — your original note stays untouched and you can cancel anytime:
+
+![Local agent running in read-only mode](docs/screenshots/02-agent-running.jpg)
+
+### 3. Review & Selective Acceptance
+Review each generated suggestion with `+added / -removed` stats, AI rationale, and switchable inline diff / side-by-side cards, then accept or reject per change:
+
+![Reviewing AI proposal cards and accepting changes](docs/screenshots/03-review-and-accept.jpg)
+
+---
+
 ## Key Features
 
 - **Non-Destructive Inline Annotations**
