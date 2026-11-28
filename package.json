@@ -1,0 +1,30 @@
+{
+  "name": "obsidian-creator-desk",
+  "version": "0.5.1",
+  "description": "Obsidian plugin for non-destructive inline annotations, local coding agent integration, and diff review.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/anyaloom/obsidian-creator-desk.git"
+  },
+  "homepage": "https://github.com/anyaloom/obsidian-creator-desk#readme",
+  "bugs": {
+    "url": "https://github.com/anyaloom/obsidian-creator-desk/issues"
+  },
+  "keywords": [
+    "obsidian",
+    "obsidian-plugin",
+    "ai-writing",
+    "codex",
+    "claude-code",
+    "diff-review",
+    "annotations"
+  ],
+  "scripts": {
+    "build": "node build.js",
+    "test": "node --test core.test.js selection.test.js merge.test.js review.test.js annotations.test.js agent.test.js"
+  },
+  "dependencies": {
+    "diff": "9.0.0"
+  }
+}

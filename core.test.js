@@ -1,0 +1,30 @@
+'use strict';
+const test=require('node:test'),A=require('node:assert/strict');
+const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
+const C=require('./core'),Store=require('./store');
+const base='# 测试稿\n\n第一段。\n\n第二段。\n\n结尾。\n';
+const note=(scope='selection',start=base.indexOf('第一'),end=base.indexOf('结尾'))=>C.annotation(base,start,end,'压缩跨段内容',scope);
+function fixture(notes=[note()]){const request=C.makeRequest('wiki/test.md',base,notes);const requestHash=C.hash(JSON.stringify(request));const proposal={schemaVersion:1,batchId:request.batchId,requestHash,status:'ready',mode:'edits',edits:[{id:'e1',annotationId:notes[0].id,after:'合并后的两段。\n\n',reason:'保留意思，合并重复'}]};return {request,requestHash,proposal};}
+test('跨段选区按原始范围替换，单次与全部采纳结果一致',()=>{
+ const n1=note(),n2=C.annotation(base,base.indexOf('结尾'),base.length,'修改结尾');const f=fixture([n1,n2]);f.proposal.edits.push({id:'e2',annotationId:n2.id,after:'新结尾。\n',reason:'更具体'});
+ const changes=C.validateProposal(f.proposal,f.request,f.requestHash,base);const review={accepted:[],rejected:[]};const first=C.plan(base,changes,review,base,['e1']);review.accepted=first.accepted;
+ const second=C.plan(base,changes,review,first.after,['e2']);const all=C.plan(base,changes,{accepted:[],rejected:[]},base,['e1','e2']);A.equal(second.after,all.after);A.match(all.after,/合并后的两段。\n\n新结尾/);
+});
+test('全文改写必须有整篇要求，保留完整候选稿',()=>{const f=fixture();const p={...f.proposal,mode:'document',content:'# 重排后的稿件\n\n新结构',reason:'调整结构'};A.throws(()=>C.validateProposal(p,f.request,f.requestHash,base),/整篇/);const g=fixture([note('document')]);p.batchId=g.request.batchId;p.requestHash=g.requestHash;const changes=C.validateProposal(p,g.request,g.requestHash,base);A.equal(C.compose(base,changes,['document']),p.content);});
+test('原文手改、过期批注、重复采纳被拒绝',()=>{const f=fixture(),changes=C.validateProposal(f.proposal,f.request,f.requestHash,base);A.throws(()=>C.plan(base,changes,{accepted:[],rejected:[]},base+'新内容',['e1']),/发生变化/);A.throws(()=>C.makeRequest('wiki/test.md',base+'变了',[note()]),/变化/);A.throws(()=>C.plan(base,changes,{accepted:['e1'],rejected:[]},C.compose(base,changes,['e1']),['e1']),/已处理/);});
+test('重复文本只修改选中位置，不依赖字符串 replace 的首个匹配',()=>{const text='相同\n相同';const n=C.annotation(text,3,5,'改第二处');const r=C.makeRequest('a.md',text,[n]);const p={schemaVersion:1,status:'ready',batchId:r.batchId,requestHash:'h',mode:'edits',edits:[{id:'x',annotationId:n.id,after:'第二',reason:'指定位置'}]};A.equal(C.compose(text,C.validateProposal(p,r,'h',text),['x']),'相同\n第二');});
+test('损坏建议、重叠、错误批次和原始资料路径被拒绝',()=>{const f=fixture();for(const patch of [{requestHash:'wrong'},{batchId:'wrong'},{schemaVersion:2},{status:'writing'},{edits:[]}])A.throws(()=>C.validateProposal({...f.proposal,...patch},f.request,f.requestHash,base));for(const p of ['raw/a.md','notes/project/原始资料/a.md','docs/archive/原始资料/demo/a.md','../a.md','/a.md','wiki/../a.md','.obsidian/a.md','a.txt','wiki/./a.md'])A.throws(()=>C.targetPath(p));A.equal(C.targetPath('自媒体/创作工作台/体验稿.md'),'自媒体/创作工作台/体验稿.md');const n=note(),n2=C.annotation(base,n.start+1,n.end,'重叠');const g=fixture([n,n2]);g.proposal.edits.push({id:'e2',annotationId:n2.id,after:'x',reason:'x'});A.throws(()=>C.validateProposal(g.proposal,g.request,g.requestHash,base),/重叠/);});
+test('删除选区合法；没有变化的整篇范围不被错判为空选区',()=>{const f=fixture();f.proposal.edits[0].after='';A.equal(C.validateProposal(f.proposal,f.request,f.requestHash,base)[0].after,'');A.throws(()=>C.annotation(base,0,0,'改'),/选中/);A.equal(C.annotation('',0,0,'写一份草稿','document').scope,'document');});
+test('本地保存、重启读取、来源快照、proposal 校验、撤销快照与中断恢复',async()=>{
+ const root=await fs.mkdtemp(path.join(os.tmpdir(),'creator-desk-test-'));try{
+  await fs.mkdir(path.join(root,'wiki'));await fs.writeFile(path.join(root,'wiki/test.md'),base);await fs.writeFile(path.join(root,'wiki/source.md'),'仅供测试的资料');
+  const s=new Store(root);await s.saveState({schemaVersion:1,documents:{'wiki/test.md':{notes:[note()],sources:['wiki/source.md']}}});const restored=await new Store(root).state();A.equal(restored.documents['wiki/test.md'].notes.length,1);
+  const r=await s.create('wiki/test.md',base,[note()],['wiki/source.md']);const dir=s.batchPath(r.batchId);A.equal((await s.load(r.batchId)).waiting,true);A.equal(await s.read(`${dir}/context/1.md`),'仅供测试的资料');
+  const requestHash=C.hash(await s.read(`${dir}/request.json`));const p={schemaVersion:1,batchId:r.batchId,requestHash,status:'ready',mode:'edits',edits:[{id:'e1',annotationId:r.notes[0].id,after:'新段落\n\n',reason:'压缩'}]};await s.put(`${dir}/proposal.json`,p);let b=await s.load(r.batchId);
+  const after=C.compose(base,b.changes,['e1']);const next={...b.review,proposalHash:b.proposalHash,accepted:['e1'],history:[{id:'op',acceptedBefore:[],beforeHash:C.hash(base),afterHash:C.hash(after)}]};const op=await s.begin(b,base,after,next);A.equal(next.history[0].snapshot,op);
+  b=await new Store(root).load(r.batchId);A.equal(b.review.pending,op);await s.recover(b,after);A.deepEqual((await s.load(r.batchId)).review.accepted,['e1']);A.equal(await s.read(`${dir}/revisions/${op}/before.md`),base);
+  b=await s.load(r.batchId);await s.begin(b,after,base,{...b.review,accepted:[],history:[]});b=await s.load(r.batchId);await s.recover(b,after);A.equal(b.review.pending,undefined);A.deepEqual(b.review.accepted,['e1']);
+  await s.put(`${dir}/proposal.json`,{...p,edits:[{...p.edits[0],after:'被外部篡改'}]});await A.rejects(()=>s.load(r.batchId),/被改写/);
+ }finally{await fs.rm(root,{recursive:true,force:true});}
+});
+test('损坏状态不默默覆盖，符号链接与缺失来源拒绝',async()=>{const root=await fs.mkdtemp(path.join(os.tmpdir(),'creator-desk-test-'));try{const s=new Store(root);await s.write('.creator-desk/state.json','{broken');await A.rejects(()=>s.state());await fs.symlink(os.tmpdir(),path.join(root,'alias'));await A.rejects(()=>s.write('alias/no-write.md','x'),/符号链接/);await fs.writeFile(path.join(root,'a.md'),base);await A.rejects(()=>s.create('a.md',base,[note()],['missing.md']),{code:'ENOENT'});A.deepEqual(await s.list(),[]);}finally{await fs.rm(root,{recursive:true,force:true});}});

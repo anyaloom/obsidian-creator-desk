@@ -1,0 +1,10 @@
+{
+  "id": "creator-desk",
+  "name": "创作工作台",
+  "version": "0.5.1",
+  "minAppVersion": "1.5.0",
+  "description": "划词批注、自动识别本地多种 AI CLI（Codex / Claude / Gemini / OpenCode 等）一键改稿、行内差异对比。",
+  "author": "Aurora",
+  "authorUrl": "https://github.com/anyaloom",
+  "isDesktopOnly": true
+}
